@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cube Coach</title>
+<style>
+:root{--r:#e5323b;--o:#ff8a1f;--y:#ffd500;--g:#13a85a;--b:#1462d9;--w:#fff;--k:#15151a;--bg:#fff7e6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--k);font:500 1rem/1.5 ui-rounded,"SF Pro Rounded",Nunito,system-ui,sans-serif}
+main{max-width:46rem;margin:0 auto;padding:1.2rem 1rem 3rem;display:grid;gap:1rem}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+h1{margin:0;font-size:2rem;font-weight:900;display:flex;align-items:center;gap:.7rem}
+.logo{display:grid;grid-template-columns:repeat(3,.65rem);grid-auto-rows:.65rem;gap:2px;background:var(--k);padding:3px;border-radius:6px;transform:rotate(-8deg)}
+.logo i{border-radius:2px}
+h2{margin:0 0 .5rem;font-size:1.05rem;font-weight:800}
+.card{border:3px solid var(--k);border-radius:18px;padding:1rem;background:var(--w);box-shadow:0 5px 0 var(--k)}
+select,button{font:inherit;font-weight:800;border:3px solid var(--k);border-radius:12px;background:var(--w);color:var(--k);padding:.45rem .8rem;cursor:pointer}
+button:focus-visible,select:focus-visible,#pad:focus-visible{outline:4px solid var(--b);outline-offset:3px}
+#moves{display:flex;flex-wrap:wrap;gap:.35rem;margin:0 0 .8rem}
+#moves small{display:block;font-size:.72rem;font-weight:700}
+#moves span{min-width:4.4rem;text-align:center;font-weight:900;padding:.3rem .35rem;border:2px solid var(--k);border-radius:8px}
+#pad{display:grid;place-items:center;text-align:center;min-height:15rem;background:var(--b);color:var(--w);user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer}
+#time{font-size:clamp(3.8rem,17vw,7rem);font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+#pad.hold{background:var(--r)}
+#pad.ready{background:var(--g)}
+#pad.run{background:var(--y);color:var(--k)}
+body.solving header,body.solving .rest{visibility:hidden}
+.stats{display:grid;gap:.8rem;grid-template-columns:repeat(4,1fr)}
+@media(max-width:32rem){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{text-align:center;padding:.7rem .3rem}
+.stat b{display:block;font-size:1.6rem;font-weight:900;font-variant-numeric:tabular-nums}
+.stat:nth-child(1){background:var(--y)}
+.stat:nth-child(2){background:var(--o)}
+.stat:nth-child(3){background:var(--r);color:var(--w)}
+.stat:nth-child(4){background:var(--g);color:var(--w)}
+#coach{background:#e4efff}
+#step{font-weight:900;font-size:1.3rem;margin-bottom:.4rem}
+input{width:1.1rem;height:1.1rem;vertical-align:-2px;accent-color:var(--b)}
+.bar{display:grid;grid-template-columns:8.5rem 1fr 3.5rem;gap:.6rem;align-items:center;margin:.4rem 0;font-size:.95rem}
+.bar i{display:block;height:1rem;border:2px solid var(--k);border-radius:6px}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+#tip{margin:0}
+svg{display:block;width:100%;height:auto}
+.row{display:flex;gap:.6rem;flex-wrap:wrap}
+.muted{margin:0;font-size:.9rem;opacity:.75}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1><span class="logo" aria-hidden="true" id="logo"></span>Cube Coach</h1>
+<label><input type="checkbox" id="splitting" checked> Time each step</label>
+</header>
+<section class="card rest">
+<h2>Scramble: mix up your cube first</h2>
+<p class="muted" style="margin-bottom:.7rem">Start with a solved cube, white on top and green facing you. Do each move in order. ↻ is a quarter turn clockwise, ↺ is counterclockwise and ×2 is a half turn, all as if you’re looking straight at that side.</p>
+<div id="moves"></div>
+<button id="next" type="button">New scramble</button>
+</section>
+<div class="card" id="pad" tabindex="0" role="button" aria-label="Timer">
+<div><div id="step"></div><div id="time">0.00</div><div id="hint">Hold space or press here, then let go to start</div></div>
+</div>
+<div class="stats rest">
+<div class="card stat">Best<b id="best">–</b></div>
+<div class="card stat">Last 5 avg<b id="ao5">–</b></div>
+<div class="card stat">Last 12 avg<b id="ao12">–</b></div>
+<div class="card stat">Solves<b id="count">0</b></div>
+</div>
+<section class="card rest"><h2>Your five steps</h2><div id="steps"></div></section>
+<section class="card rest" id="coach"><h2>Coach says</h2><p id="tip"></p></section>
+<section class="card rest">
+<h2>Your last 30 solves</h2>
+<div id="chart"></div>
+</section>
+<div class="row rest">
+<button id="undo" type="button">Delete last solve</button>
+<button id="clear" type="button">Clear all</button>
+</div>
+<p class="muted rest">Times are saved only in this browser.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const colors={U:'#fff',D:'#ffd500',R:'#e5323b',L:'#ff8a1f',F:'#13a85a',B:'#1462d9'};
+['R','F','D','U','B','L','B','R','F'].forEach(f=>{const i=document.createElement('i');i.style.background=colors[f];$('logo').appendChild(i)});
+const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let times=load('cc-times',[]); if(!Array.isArray(times))times=[];
+const STEPS=[
+  ['White cross','#fff','Plan the whole cross before you start the timer. Practice only the cross ten times, aiming for no pauses.'],
+  ['White corners','#e5323b','Find your next corner while you are still placing the current one, and turn the whole cube less.'],
+  ['Second layer','#13a85a','Drill the left and right edge inserts until your hands do them without thinking. Look on top for the next edge early.'],
+  ['Yellow edges','#ffd500','Learn the three shapes on top (dot, L and line) so you know how to hold the cube the moment you see one.'],
+  ['Yellow corners','#ff8a1f','Practice your corner sequence on its own until it is smooth, and check which way to hold the cube before you start it.']];
+let splits=load('cc-splits',[]); if(!Array.isArray(splits))splits=[];
+splits=times.map((_,i)=>splits[i]||null);
+$('splitting').checked=load('cc-splitting',true);
+// average seconds per step over the last 12 solves that have all five steps
+function stepAverages(){
+  const d=splits.filter(Boolean).slice(-12);
+  return d.length?{n:d.length,avg:STEPS.map((_,k)=>d.reduce((a,x)=>a+x[k],0)/d.length)}:null;
+}
+
+function scramble(){
+  const faces=['U','D','R','L','F','B'],axis={U:0,D:0,R:1,L:1,F:2,B:2},out=[];
+  while(out.length<20){
+    const f=faces[Math.random()*6|0],a=out.at(-1),b=out.at(-2);
+    if(a&&a[0]===f)continue;
+    if(a&&b&&axis[a[0]]===axis[f]&&axis[b[0]]===axis[f])continue;
+    out.push(f+['',"'",'2'][Math.random()*3|0]);
+  }
+  $('moves').replaceChildren(...out.map(m=>{
+    const s=document.createElement('span');s.textContent=m;
+    const side={U:'Top',D:'Bottom',R:'Right',L:'Left',F:'Front',B:'Back'}[m[0]];
+    const words=document.createElement('small');words.textContent=side+' '+(m[1]==="'"?'↺':m[1]==='2'?'×2':'↻');s.appendChild(words);s.style.background=colors[m[0]];
+    if('RFB'.includes(m[0]))s.style.color='#fff';return s}));
+}
+const fmt=t=>t<60?t.toFixed(2):Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0');
+// cube-style average: drop the fastest and slowest, then average the rest
+const avg=n=>{if(times.length<n)return null;const s=times.slice(-n).sort((a,b)=>a-b).slice(1,-1);return s.reduce((a,b)=>a+b)/s.length};
+
+function tip(){
+  const sa=stepAverages();
+  if(sa&&sa.n>=3){
+    const k=sa.avg.indexOf(Math.max(...sa.avg));
+    const share=Math.round(sa.avg[k]/sa.avg.reduce((a,b)=>a+b)*100);
+    return `${STEPS[k][0]} takes the most time (${share}% of your solve). ${STEPS[k][2]}`;
+  }
+  const need=3-(sa?sa.n:0);
+  return `Time each step on ${need} more solve${need===1?'':'s'} and I’ll tell you which one to practice.`;
+}
+function stepBars(){
+  const sa=stepAverages();
+  if(!sa){$('steps').innerHTML='<p class="muted">Tap after each step during a solve to see where your time goes.</p>';return}
+  const hi=Math.max(...sa.avg)||1;
+  $('steps').innerHTML=STEPS.map((x,k)=>`<div class="bar"><span>${x[0]}</span><span><i style="width:${sa.avg[k]/hi*100}%;background:${x[1]}"></i></span><b>${fmt(sa.avg[k])}</b></div>`).join('');
+}
+function chart(){
+  const d=times.slice(-30);
+  if(d.length<2){$('chart').innerHTML='<p class="muted">Your chart appears after two solves.</p>';return}
+  const lo=Math.min(...d),hi=Math.max(...d),W=640,H=200;
+  const x=i=>56+i*(W-72)/(d.length-1),y=t=>hi===lo?H/2:16+(hi-t)*(H-32)/(hi-lo);
+  const cols=['#e5323b','#ff8a1f','#13a85a','#1462d9'];
+  $('chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Solve times, from ${fmt(lo)} to ${fmt(hi)} seconds">
+  <text x="0" y="21" font-size="14">${fmt(hi)}</text><text x="0" y="${H-11}" font-size="14">${fmt(lo)}</text>
+  <polyline fill="none" stroke="#15151a" stroke-width="3" points="${d.map((t,i)=>x(i)+','+y(t)).join(' ')}"/>
+  ${d.map((t,i)=>`<rect x="${x(i)-6}" y="${y(t)-6}" width="12" height="12" rx="3" fill="${cols[i%4]}" stroke="#15151a" stroke-width="2"><title>${fmt(t)}</title></rect>`).join('')}</svg>`;
+}
+function draw(){
+  const show=v=>v==null?'–':fmt(v);
+  $('best').textContent=show(times.length?Math.min(...times):null);
+  $('ao5').textContent=show(avg(5));$('ao12').textContent=show(avg(12));
+  $('count').textContent=times.length;stepBars();$('tip').textContent=tip();chart();
+}
+
+let state='idle',t0=0,readyTimer,raf,marks=[],useSteps=false;
+const stepLabel=()=>{$('step').textContent=useSteps?`Step ${marks.length+1} of 5: ${STEPS[marks.length][0]}`:''};
+const pad=$('pad'),hint=$('hint');
+function press(){
+  if(state==='run'){
+    const t=(performance.now()-t0)/1000;
+    if(useSteps&&marks.length<4){
+      if(t-(marks.at(-1)||0)<.3)return; // ignore accidental double taps
+      marks.push(t);stepLabel();
+      hint.textContent=marks.length<4?'Tap or press space when this step is done':'Tap or press space to stop';
+      return;
+    }
+    cancelAnimationFrame(raf);
+    const cuts=[0,...marks,t];
+    splits.push(useSteps?STEPS.map((_,k)=>cuts[k+1]-cuts[k]):null);save('cc-splits',splits);
+    $('step').textContent='';
+    state='stopped';pad.className='card';document.body.classList.remove('solving');
+    $('time').textContent=fmt(t);hint.textContent='Hold again for your next solve';
+    times.push(Math.round(t*100)/100);save('cc-times',times);draw();scramble();
+  }else if(state==='idle'){
+    state='hold';pad.className='card hold';hint.textContent='Keep holding…';
+    readyTimer=setTimeout(()=>{state='ready';pad.className='card ready';$('time').textContent='0.00';hint.textContent='Let go!'},350);
+  }
+}
+function release(){
+  if(state==='ready'){
+    state='run';t0=performance.now();pad.className='card run';document.body.classList.add('solving');
+    marks=[];useSteps=$('splitting').checked;stepLabel();
+    hint.textContent=useSteps?'Tap or press space when this step is done':'Tap or press space to stop';
+    const tick=()=>{$('time').textContent=fmt((performance.now()-t0)/1000);raf=requestAnimationFrame(tick)};tick();
+  }else if(state==='hold'){
+    clearTimeout(readyTimer);state='idle';pad.className='card';hint.textContent='Hold a little longer, then let go';
+  }else if(state==='stopped')state='idle';
+}
+pad.addEventListener('pointerdown',e=>{e.preventDefault();pad.focus();press()});
+addEventListener('pointerup',release);addEventListener('pointercancel',release);
+const typing=e=>e.target.closest&&e.target.closest('button,select');
+addEventListener('keydown',e=>{
+  if(state==='run'&&e.key==='Escape'){cancelAnimationFrame(raf);state='idle';pad.className='card';document.body.classList.remove('solving');$('step').textContent='';$('time').textContent='0.00';hint.textContent='Solve cancelled';return}
+  if(state==='run'){e.preventDefault();if(!e.repeat)press();return}
+  if(e.code==='Space'&&!typing(e)){e.preventDefault();if(!e.repeat)press()}
+});
+addEventListener('keyup',e=>{if(e.code==='Space'||state==='stopped')release()});
+$('next').onclick=scramble;
+$('splitting').onchange=()=>save('cc-splitting',$('splitting').checked);
+$('undo').onclick=()=>{times.pop();splits.pop();save('cc-times',times);save('cc-splits',splits);draw()};
+let armed;
+$('clear').onclick=e=>{
+  const b=e.currentTarget;
+  if(!armed){b.textContent='Press again to clear';armed=setTimeout(()=>{armed=null;b.textContent='Clear all'},3000);return}
+  clearTimeout(armed);armed=null;b.textContent='Clear all';times=[];splits=[];save('cc-times',times);save('cc-splits',splits);draw();
+};
+scramble();draw();
+</script>
+</body>
+</html>
